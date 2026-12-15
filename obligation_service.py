@@ -185,6 +185,49 @@ class ObligationService:
             if repayment_date < obligation.start_date:
                 raise ValueError("Дата погашения не может быть раньше даты возникновения обязательства")
 
+            if obligation.obligation_type == ObligationType.DEBT:
+
+                transaction = Transaction(action_date= repayment_date,
+                                          amount= pure_amount,
+                                          operation= OperationType.EXPENSE,
+                                          category= ObligationType.DEBT.value,
+                                          account= account,
+                                          comment= f"Погашение долга {obligation.counterparty}",
+                                          transaction_id= None,
+                                          transfer_id= None,
+                                          is_active= True)
+
+                self.account_repository.decrease_balance_in_transaction(account_id= account.object_number,
+                                                                        amount= pure_amount,
+                                                                        user_id= user_id,
+                                                                        connection= connection)
+
+            elif obligation.obligation_type == ObligationType.LOAN:
+
+                transaction = Transaction(action_date= repayment_date,
+                                        amount= pure_amount,
+                                        operation= OperationType.INCOME,
+                                        category= ObligationType.LOAN.value,
+                                        account= account,
+                                        comment= f"Возврат займа {obligation.counterparty}",
+                                        transaction_id= None,
+                                        transfer_id= None,
+                                        is_active= True)
+
+                self.account_repository.increase_balance_in_transaction(account_id= account.object_number,
+                                                                        amount= pure_amount,
+                                                                        user_id= user_id,
+                                                                        connection= connection)
+
+            else:
+
+                raise ValueError("Неизвестный тип обязательства")
+
+            self.obligation_repository.decrease_remaining_amount_in_transaction(obligation_id= obligation_id,
+                                                                                amount= pure_amount,
+                                                                                user_id= user_id,
+                                                                                connection= connection)
+
             connection.commit()
 
         except Exception:
@@ -195,8 +238,3 @@ class ObligationService:
         finally:
 
             connection.close()
-        
-
-        if obligation.obligation_type == ObligationType.DEBT:
-
-            transaction = Transaction()

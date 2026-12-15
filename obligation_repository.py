@@ -230,7 +230,7 @@ class ObligationRepository:
                     obligation_type,
                     amount_minor,
                     remaining_amount_minor,
-                    currency,
+                    currency,ы
                     start_date,
                     end_date,
                     comment,
