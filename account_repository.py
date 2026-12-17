@@ -2,6 +2,7 @@ from account import Account
 from database import get_connection
 from decimal import Decimal
 from money import to_minor_units, from_minor_units
+from utils.validation import validate_id
 
 class AccountRepository:
     """Описание работы с таблицей accounts"""
@@ -71,47 +72,44 @@ class AccountRepository:
     def get_account_by_id(self, account_id : int, user_id : int) -> Account | None:
         """Восстанавливает объект Account по прочитаной строке SQL"""
 
-        if type(account_id) is not int:
-            raise TypeError("Идентификатор счёта должен быть целочисленного типа")
-
-        if account_id <= 0:
-            raise ValueError("Идентификатор счёта должен быть больше нуля")
-
-        if type(user_id) is not int:
-            raise TypeError("Идентификатор пользователя должен быть целочисленного типа")
-
-        if user_id <= 0:
-            raise ValueError("Идентификатор пользователя должен быть больше нуля")
-
         connection = get_connection()
 
         try:
-            row = connection.execute(
-                """
-                SELECT
-                    id,
-                    user_id,
-                    source,
-                    acc_type,
-                    product_name,
-                    requisites,
-                    currency,
-                    balance_minor,
-                    limit_minor,
-                    is_active
-                FROM accounts
-                WHERE id = ?
-                AND user_id = ?
-                """,
-                (
-                    account_id,
-                    user_id,
-                )
-            ).fetchone()
+
+            return self.get_account_by_id_in_transaction(account_id= account_id, connection= connection, user_id= user_id)
 
         finally:
-
             connection.close()
+
+    def get_account_by_id_in_transaction(self, account_id : int, connection, user_id : int ) -> Account | None:
+
+        if account_id is None or user_id is None:
+            raise ValueError("Идентификаторы счёта и пользователя обязательны")
+        
+        validate_id(account_id= account_id, user_id= user_id)
+
+        row = connection.execute(
+            """
+            SELECT
+                id,
+                user_id,
+                source,
+                acc_type,
+                product_name,
+                requisites,
+                currency,
+                balance_minor,
+                limit_minor,
+                is_active
+            FROM accounts
+            WHERE id = ?
+            AND user_id = ?
+            """,
+            (
+                account_id,
+                user_id,
+            )
+        ).fetchone()
 
         if row is None:
             return None
