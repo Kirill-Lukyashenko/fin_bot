@@ -43,7 +43,7 @@ main_keyboard = ReplyKeyboardMarkup(
         ],
         [
             KeyboardButton(text= "♻️ Перевод"),
-            KeyboardButton(text= "📖 История🔞")
+            KeyboardButton(text= "📝 Обязательства")
         ],
         [
             KeyboardButton(text= "📊 Статистика"),
@@ -164,6 +164,29 @@ settings_keyboard = ReplyKeyboardMarkup(
         ],
         [
             KeyboardButton(text="Восстановить счёт🔞")
+        ],
+        [
+            KeyboardButton(text="Главное меню")
+        ],
+    ],
+    resize_keyboard= True
+)
+
+obligations_keyboard = ReplyKeyboardMarkup(
+    keyboard=[
+        [
+            KeyboardButton(text="📥 Долг"),
+            KeyboardButton(text="📤 Займ")
+        ],
+        [
+            KeyboardButton(text="➕Добавить существующее"),
+            KeyboardButton(text="💸Погасить существующее")
+        ],
+        [
+            KeyboardButton(text="📙 Список обязательств")
+        ],
+        [
+            KeyboardButton(text="Статистика обязательств")
         ],
         [
             KeyboardButton(text="Главное меню")
