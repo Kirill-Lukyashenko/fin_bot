@@ -52,22 +52,73 @@ async def obligation_list(message: Message, state : FSMContext):
 
     obligations = obligation_repository.get_obligations_by_user_id(user_id= user.user_id)
 
-    message_text = ""
-
     if not obligations:
 
         await message.answer("Обязательств нет")
 
         return
 
+    debt_text = ""
+    loan_text = ""                                                                                                                                                                                                                           
+
     for obligation in obligations:
+
+        amount = f"{obligation.amount:,.2f}".replace(",", " ")
+
+        remaining_amount = f"{obligation.remaining_amount:,.2f}".replace(",", " ")
+
+        repaid_amount = f"{obligation.amount - obligation.remaining_amount:,.2f}".replace(",", " ")
+
+        start_date = obligation.start_date.strftime("%d.%m.%Y")
+
+        end_date = (
+            obligation.end_date.strftime("%d.%m.%Y")
+            if obligation.end_date is not None
+            else "Не установлена"
+        )
+
+        repayment_percent = (
+            (obligation.amount - obligation.remaining_amount) / obligation.amount
+        ) * 100
 
         if obligation.obligation_type == ObligationType.DEBT:
 
-            message_text = message_text + "Долг:\n"
+            debt_text += (
+                "🔴 ДОЛГ\n\n"
+                f"Контрагент: {obligation.counterparty}\n"
+                f"Первоначальная сумма: {amount} {obligation.currency.value}\n"
+                f"Остаток долга: {remaining_amount} {obligation.currency.value}\n"
+                f"Погашено: {repaid_amount} {obligation.currency.value}\n"
+                f"Дата получения: {start_date}\n"
+                f"Дата возврата: {end_date}\n"
+                f"Цель получения: {obligation.comment}\n\n"
+                f"Прогресс погашения: {repayment_percent:.1f} %\n"
+                "___________________\n\n"
+            )
 
         elif obligation.obligation_type == ObligationType.LOAN:
 
-            message_text = message_text + "Займ:\n"
+            loan_text += (
+                "🟢 ЗАЙМ\n\n"
+                f"Контрагент: {obligation.counterparty}\n"
+                f"Первоначальная сумма: {amount} {obligation.currency.value}\n"
+                f"Остаток займа: {remaining_amount} {obligation.currency.value}\n"
+                f"Возвращено: {repaid_amount} {obligation.currency.value}\n"
+                f"Дата выдачи: {start_date}\n"
+                f"Дата возврата: {end_date}\n"
+                f"Цель выдачи: {obligation.comment}\n\n"
+                f"Прогресс возврата: {repayment_percent:.1f} %\n"
+                "___________________\n\n"
+            )
+
+    message_text = (
+        "Список ваших обязательств\n\n"
+        f"{debt_text}"
+        f"{loan_text}"
+    )
+
+    await message.answer(message_text,
+                         reply_markup= obligations_keyboard)
+
 
 
