@@ -19,6 +19,14 @@ router = Router()
 
 obligation_repository = ObligationRepository()
 
+class RegisterObligationState(StatesGroup):
+
+    obligation_type = State()
+    counterparty = State()
+    amount = State()
+    remaining_amount = State()
+    
+
 @router.message(F.text == "📝 Обязательства")
 async def obligations_handler(message : Message, state : FSMContext):
 
