@@ -9,15 +9,18 @@ from utils.telegram_helper import get_active_user
 from obligation import ObligationType
 
 from obligation_repository import ObligationRepository
+from user_repository import UserRepository
 
 from keyboards import (
     main_keyboard,
-    obligations_keyboard
+    obligations_keyboard,
+    obligation_type_keyboard
 )
 
 router = Router()
 
 obligation_repository = ObligationRepository()
+user_repository = UserRepository()
 
 class RegisterObligationState(StatesGroup):
 
@@ -25,7 +28,11 @@ class RegisterObligationState(StatesGroup):
     counterparty = State()
     amount = State()
     remaining_amount = State()
-    
+    currency = State()
+    start_date = State()
+    end_date = State()
+    comment = State()
+    confirmation = State()
 
 @router.message(F.text == "📝 Обязательства")
 async def obligations_handler(message : Message, state : FSMContext):
@@ -127,6 +134,23 @@ async def obligation_list(message: Message, state : FSMContext):
 
     await message.answer(message_text,
                          reply_markup= obligations_keyboard)
+
+@router.message(F.text =="➕Добавить существующее")
+async def register_obligation(message : Message, state : FSMContext) -> None:
+
+    user = await get_active_user(message, main_keyboard)
+
+    if user is None:
+        return
+
+    await state.clear()
+
+    await state.set_state(RegisterObligationState.obligation_type)
+
+    await message.answer(
+        "Выберите тип существующего обязательства\n",
+        reply_markup= obligation_type_keyboard
+    )
 
 
 
