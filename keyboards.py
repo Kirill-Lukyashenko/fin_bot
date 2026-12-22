@@ -1,5 +1,6 @@
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
 from aiogram.utils.keyboard import ReplyKeyboardBuilder
+from obligation import CurrencyType
 
 def accounts_select_keyboard(accounts) -> ReplyKeyboardMarkup:
 
@@ -31,6 +32,26 @@ def accounts_select_keyboard(accounts) -> ReplyKeyboardMarkup:
     return builder.as_markup(
         resize_keyboard=True
     )
+
+def currency_select_keyboard() -> ReplyKeyboardMarkup:
+
+    builder = ReplyKeyboardBuilder()
+
+    for currency in CurrencyType:
+
+        builder.add(KeyboardButton(text = currency.value))
+
+    builder.adjust(3)
+    
+    builder.row(
+        KeyboardButton(text="⬅️ Назад"),
+        KeyboardButton(text="❌ Отмена")
+    )
+
+    return builder.as_markup(
+        resize_keyboard=True
+    )
+
 
 main_keyboard = ReplyKeyboardMarkup(
     keyboard= [
@@ -200,6 +221,32 @@ obligation_type_keyboard = ReplyKeyboardMarkup(
         [
             KeyboardButton(text="📥 Долг"),
             KeyboardButton(text="📤 Займ")            
+        ],
+        [
+            KeyboardButton(text= "⬅️ Назад"),
+            KeyboardButton(text= "❌ Отмена")
+        ],
+    ],
+    resize_keyboard= True
+)
+
+fsm_option_keyboard = ReplyKeyboardMarkup(
+    keyboard=[
+        [
+            KeyboardButton(text= "➡️ Пропустить")
+        ],
+        [
+            KeyboardButton(text= "❌ Отмена"),
+            KeyboardButton(text= "⬅️ Назад")
+        ],
+    ],
+    resize_keyboard= True
+)
+
+obligation_confirm_keyboard = ReplyKeyboardMarkup(
+    keyboard=[
+        [
+            KeyboardButton(text= "✅ Подтвердить обязательство")
         ],
         [
             KeyboardButton(text= "⬅️ Назад"),

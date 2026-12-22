@@ -3,24 +3,40 @@ from aiogram.types import Message
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.filters import StateFilter
+import sqlite3
+from decimal import Decimal, InvalidOperation
+from datetime import datetime, date
 
 from utils.telegram_helper import get_active_user
+from utils.validation import validate_amount
 
-from obligation import ObligationType
-
+from obligation import Obligation, ObligationType, CurrencyType
+from obligation_service import ObligationService
 from obligation_repository import ObligationRepository
-from user_repository import UserRepository
+from transaction_repository import TransactionRepository
+from account_repository import AccountRepository
 
 from keyboards import (
     main_keyboard,
     obligations_keyboard,
-    obligation_type_keyboard
+    obligation_type_keyboard,
+    fsm_navigation_keyboard,
+    currency_select_keyboard,
+    fsm_option_keyboard,
+    obligation_confirm_keyboard
 )
 
 router = Router()
 
 obligation_repository = ObligationRepository()
-user_repository = UserRepository()
+transaction_repository = TransactionRepository()
+account_repository = AccountRepository()
+
+obligation_service = ObligationService(
+    obligation_repository = obligation_repository,
+    transaction_repository = transaction_repository,
+    account_repository = account_repository
+)
 
 class RegisterObligationState(StatesGroup):
 
@@ -152,5 +168,503 @@ async def register_obligation(message : Message, state : FSMContext) -> None:
         reply_markup= obligation_type_keyboard
     )
 
+@router.message(StateFilter(RegisterObligationState), F.text == "❌ Отмена")
+async def register_obligation_cancel(message : Message, state : FSMContext) -> None:
 
+    await state.clear()
+
+    await message.answer(
+        "Отмена регистрации существующего обязательства",
+        reply_markup= obligations_keyboard
+    )
+
+@router.message(StateFilter(RegisterObligationState), F.text == "⬅️ Назад")
+async def register_obligation_back(message : Message, state : FSMContext) -> None:
+
+    current_state = await state.get_state()
+
+    if current_state == RegisterObligationState.obligation_type.state:
+
+        await state.clear()
+
+        await message.answer(
+            "Отмена регистрации существующего обязательства",
+            reply_markup= obligations_keyboard
+        )
+
+        return
+
+    elif current_state == RegisterObligationState.counterparty.state:
+
+        await state.set_state(RegisterObligationState.obligation_type)
+
+        await message.answer(
+            "Выберите тип существующего обязательства\n",
+            reply_markup= obligation_type_keyboard
+        )
+
+    elif current_state == RegisterObligationState.amount.state:
+
+        await state.set_state(RegisterObligationState.counterparty)
+
+        await message.answer(
+            "Введите контрагента\n",
+            reply_markup= fsm_navigation_keyboard
+        )
+
+    elif current_state == RegisterObligationState.remaining_amount.state:
+
+        await state.set_state(RegisterObligationState.amount)
+
+        await message.answer(
+            "Введите начальную сумму обязательства\n",
+            reply_markup= fsm_navigation_keyboard
+        )
+
+    elif current_state == RegisterObligationState.currency.state:
+
+        await state.set_state(RegisterObligationState.remaining_amount)
+
+        await message.answer(
+            "Введите оставшуюся сумму обязательства\n",
+            reply_markup= fsm_navigation_keyboard
+        )
+
+    elif current_state == RegisterObligationState.start_date.state:
+
+        await state.set_state(RegisterObligationState.currency)
+
+        await message.answer(
+            "Введите валюту обязательства\n",
+            reply_markup= currency_select_keyboard()
+        )
+
+    elif current_state == RegisterObligationState.end_date.state:
+
+        await state.set_state(RegisterObligationState.start_date)
+
+        await message.answer(
+            "Введите дату начала обязательства\n",
+            reply_markup= fsm_navigation_keyboard
+        )
+
+    elif current_state == RegisterObligationState.comment.state:
+
+        await state.set_state(RegisterObligationState.end_date)
+
+        await message.answer(
+            "Введите дату окончания обязательства",
+            reply_markup= fsm_option_keyboard
+        )
+
+    elif current_state == RegisterObligationState.confirmation.state:
+
+        await state.set_state(RegisterObligationState.comment)
+
+        await message.answer(
+            "Введите цель обязательства",
+            reply_markup= fsm_option_keyboard
+        )
+
+@router.message(StateFilter(RegisterObligationState.obligation_type), F.text.in_({"📥 Долг","📤 Займ"}))
+async def register_obligation_type(message : Message, state : FSMContext) -> None:
+
+
+    if message.text == "📥 Долг":
+
+        await state.update_data(obligation_type = ObligationType.DEBT.value)
+
+    elif message.text == "📤 Займ":
+
+        await state.update_data(obligation_type = ObligationType.LOAN.value)
+
+    await state.set_state(RegisterObligationState.counterparty)
+
+    await message.answer(
+        "Введите контрагента\n",
+        reply_markup= fsm_navigation_keyboard
+    )
+
+@router.message(RegisterObligationState.counterparty)
+async def register_obligation_counterparty(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("Введите контрагента текстом\n")
+
+        return
+
+    counterparty = message.text.strip()
+
+    if not counterparty:
+
+        await message.answer("Контрагент не может быть пустым\n")
+
+        return
+
+    await state.update_data(counterparty = counterparty)
+
+    await state.set_state(RegisterObligationState.amount)
+
+    await message.answer(
+        "Введите начальную сумму обязательства",
+        reply_markup= fsm_navigation_keyboard
+    )
+
+@router.message(RegisterObligationState.amount)
+async def register_obligation_amount(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("Введите начальную сумму обязательства\n")
+
+        return   
+
+    amount = message.text.strip()
+
+    if not amount:
+
+        await message.answer("Первоначальная сумма не может быть пустой\n")
+
+        return
+
+    try:
+
+        amount = validate_amount(amount)
+
+    except (ValueError, TypeError) as error:
+
+        await message.answer(str(error))
+
+        return
+
+    await state.update_data(amount = str(amount))
+
+    await state.set_state(RegisterObligationState.remaining_amount)
+
+    await message.answer(
+        "Введите оставшуюся сумму обязательства\n",
+        reply_markup= fsm_navigation_keyboard
+    )
+
+@router.message(RegisterObligationState.remaining_amount)
+async def register_obligation_remaining_amount(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("Введите оставшуюся сумму обязательства\n")
+
+        return   
+
+    remaining_amount = message.text.strip()
+
+    if not remaining_amount:
+
+        await message.answer("Оставшаяся сумма не может быть пустой\n")
+
+        return
+
+    try:
+
+        remaining_amount = validate_amount(remaining_amount)
+
+    except (ValueError, TypeError) as error:
+
+        await message.answer(str(error))
+
+        return
+
+    data = await state.get_data()
+
+    if remaining_amount > Decimal(data["amount"]):
+
+        await message.answer("Оставшаяся сумма не может быть больше начальной суммы обязательства\n")
+
+        return
+
+    await state.update_data(remaining_amount = str(remaining_amount))
+
+    await state.set_state(RegisterObligationState.currency)
+
+    await message.answer(
+        "Выберите валюту обязательства\n",
+        reply_markup= currency_select_keyboard()
+    )
+
+@router.message(RegisterObligationState.currency)
+async def register_obligation_currency(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+    
+        await message.answer("Введите валюту обязательства\n")
+    
+        return
+
+    currency = message.text.strip().upper()
+
+    if not currency:
+        
+        await message.answer("Валюта не может быть пустой\n")
+
+        return  
+
+    if currency not in CurrencyType:
+
+        await message.answer("Введнной валюты не сущетсвует в базе")
+
+        return
+
+    await state.update_data(currency = currency)
+
+    await state.set_state(RegisterObligationState.start_date)
+
+    await message.answer(
+        "Введите дату начала обязательства в формате ДД.ММ.ГГГГ",
+        reply_markup= fsm_navigation_keyboard
+    )
+
+@router.message(RegisterObligationState.start_date)
+async def register_obligation_start_date(message : Message, state : FSMContext) -> None:
+    
+    if message.text is None:
+    
+        await message.answer("Введите дату начала обязательства\n")
+    
+        return
+
+    start_date = message.text.strip()
+
+    if not start_date:
+        
+        await message.answer("Дата не может быть пустой\n")
+
+        return 
+
+    try:
+
+        start_date = datetime.strptime(start_date, "%d.%m.%Y").date()
+
+    except ValueError:
+
+        await message.answer("Введите дату в корректном формате ДД.ММ.ГГГГ\n")
+
+        return
+
+    if start_date > date.today():
+
+        await message.answer("Дата начала обязательства не может быть в будущем")
+
+        return
+
+    await state.update_data(start_date = start_date.isoformat())
+
+    await state.set_state(RegisterObligationState.end_date)
+
+    await message.answer(
+        "Введите дату окончания обязательства если она есть\n",
+        reply_markup= fsm_option_keyboard
+    )
+
+@router.message(RegisterObligationState.end_date)
+async def register_obligation_end_date(message : Message, state : FSMContext) -> None:
+    
+    if message.text is None:
+    
+        await message.answer("Введите дату окончания обязательства\n")
+    
+        return
+
+    if message.text == "➡️ Пропустить":
+
+        await state.update_data(end_date = None)
+
+        await state.set_state(RegisterObligationState.comment)
+
+        await message.answer(
+            "Введите цель обязательства или комментарий\n",
+            reply_markup= fsm_option_keyboard
+        )
+
+        return
+
+    end_date = message.text.strip()
+
+    if not end_date:
+        
+        await message.answer("Дата не может быть пустой\n")
+
+        return 
+
+    try:
+
+        end_date = datetime.strptime(end_date, "%d.%m.%Y").date()
+
+    except ValueError:
+
+        await message.answer("Введите дату в корректном формате ДД.ММ.ГГГГ\n")
+
+        return
+
+    data = await state.get_data()
+
+    start_date = date.fromisoformat(data["start_date"])
+
+    if end_date < start_date:
+
+        await message.answer("Дата окончания обязательства не может быть раньше даты начала\n")
+
+        return
+
+    await state.update_data(end_date = end_date.isoformat())
+
+    await state.set_state(RegisterObligationState.comment)
+
+    await message.answer(
+        "Введите цель обязательства или комментарий\n",
+        reply_markup= fsm_option_keyboard
+    )
+
+
+@router.message(RegisterObligationState.comment)
+async def register_obligation_comment(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+    
+        await message.answer("Введите цель обязательства или комментарий\n")
+    
+        return
+
+    comment = message.text.strip()
+
+    if not comment:
+        
+        await message.answer("Комментарий не может быть пустой\n")
+
+        return
+
+    if message.text == "➡️ Пропустить":
+
+        comment = ""
+
+    await state.update_data(comment = comment)
+
+    data = await state.get_data()
+
+    obligation_type = data["obligation_type"]
+    amount = Decimal(data["amount"])
+    remaining_amount = Decimal(data["remaining_amount"])
+    repaid_amount = amount - remaining_amount
+    repayment_percent = (repaid_amount / amount) * 100
+    start_date = date.fromisoformat(data["start_date"]).strftime("%d.%m.%Y")
+    end_date = (
+        date.fromisoformat(data["end_date"]).strftime("%d.%m.%Y") if data["end_date"] is not None
+        else "Не установлена"
+    )
+
+    amount_text = f"{amount:,.2f}".replace(",", " ")
+    remaining_amount_text = f"{remaining_amount:,.2f}".replace(",", " ")
+    repaid_amount_text = f"{repaid_amount:,.2f}".replace(",", " ")
+    comment_text = data["comment"] or "Не указан"
+
+    await state.set_state(RegisterObligationState.confirmation)
+
+    confirm_message = "Регистрация существующего обязательства\n\n"
+
+    current_type = ""
+
+    if obligation_type == ObligationType.DEBT.value:
+
+        current_type = "🔴 ДОЛГ\n"
+
+    elif obligation_type == ObligationType.LOAN.value:
+
+        current_type = "🟢 ЗАЙМ\n"
+
+    confirm_message += (
+        f"{current_type}"
+        f"Контрагент: {data["counterparty"]}\n"
+        f"Первоначальная сумма: {amount_text} {data["currency"]}\n"
+        f"Оставшаяся сумма: {remaining_amount_text} {data["currency"]}\n"
+        f"Внесено: {repaid_amount_text} {data["currency"]}\n"
+        f"Дата получения: {start_date}\n"
+        f"Дата возврата: {end_date}\n"
+        f"Цель получения: {comment_text}\n\n"
+        f"Прогресс обязательства: {repayment_percent:.1f} %\n\n"
+        "Проверьте введённые данные\n"
+        "Регистрация обязательства не изменит баланс ваших счетов\n"
+    )
+
+    await message.answer(
+        confirm_message,
+        reply_markup= obligation_confirm_keyboard
+    )
+
+@router.message(RegisterObligationState.confirmation, F.text == "✅ Подтвердить обязательство")
+async def register_obligation_confirmation(message : Message, state : FSMContext) -> None:
+
+    user = await get_active_user(message, main_keyboard)
+
+    if user is None:
+
+        return
+
+    data = await state.get_data()
+
+    try:
+
+        end_date = (
+            date.fromisoformat(data["end_date"])
+            if data["end_date"] is not None
+            else None
+        )
+        
+        obligation = Obligation(
+            obligation_id= None,
+            user_id= user.user_id,
+            obligation_type= ObligationType(data["obligation_type"]),
+            counterparty= data["counterparty"],
+            amount= Decimal(data["amount"]),
+            remaining_amount = Decimal(data["remaining_amount"]),
+            currency = CurrencyType(data["currency"]),
+            start_date = date.fromisoformat(data["start_date"]),
+            end_date = end_date,
+            comment = data["comment"],
+            is_active = True
+        )
+
+        obligation_service.register_existing_obligation(obligation= obligation, user_id= user.user_id)
+
+    except (ValueError, TypeError, InvalidOperation) as error:
+
+        await message.answer(
+            f"Ошибка регистрации обязательства:\n{error}"
+        )
+
+        return
+    
+    except KeyError:
+
+        await state.clear()
+
+        await message.answer(
+            "Данные регистрации неполные. Начните регистрацию заново.",
+            reply_markup = obligations_keyboard
+        )
+
+        return
+
+    except sqlite3.Error:
+
+        await message.answer(
+            "Ошибка базы данных. Попробуйте повторить операцию."
+        )
+
+        return
+
+    await state.clear()
+
+    await message.answer(
+        "Обязательство успешно зарегистрировано",
+        reply_markup = obligations_keyboard
+    )
 
