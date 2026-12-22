@@ -23,7 +23,8 @@ from keyboards import (
     fsm_navigation_keyboard,
     currency_select_keyboard,
     fsm_option_keyboard,
-    obligation_confirm_keyboard
+    obligation_confirm_keyboard,
+    accounts_select_keyboard
 )
 
 router = Router()
@@ -45,6 +46,17 @@ class RegisterObligationState(StatesGroup):
     amount = State()
     remaining_amount = State()
     currency = State()
+    start_date = State()
+    end_date = State()
+    comment = State()
+    confirmation = State()
+
+class CreateObligationState(StatesGroup):
+
+    counterparty = State()
+    amount = State()
+    currency = State()
+    account = State()
     start_date = State()
     end_date = State()
     comment = State()
@@ -168,6 +180,33 @@ async def register_obligation(message : Message, state : FSMContext) -> None:
         reply_markup= obligation_type_keyboard
     )
 
+@router.message(StateFilter(None),F.text.in_({"📥 Долг","📤 Займ"}))
+async def add_new_obligation(message : Message, state : FSMContext) -> None:
+
+    user = await get_active_user(message, main_keyboard)
+
+    if user is None:
+        return
+
+    await state.clear()
+
+    if message.text == "📥 Долг":
+
+        obligation_type = ObligationType.DEBT.value
+
+    elif message.text == "📤 Займ":
+
+        obligation_type = ObligationType.LOAN.value
+
+    await state.update_data(obligation_type = obligation_type)
+
+    await state.set_state(CreateObligationState.counterparty)
+
+    await message.answer(
+        "Введите контрагента\n",
+        reply_markup= fsm_navigation_keyboard
+    )
+
 @router.message(StateFilter(RegisterObligationState), F.text == "❌ Отмена")
 async def register_obligation_cancel(message : Message, state : FSMContext) -> None:
 
@@ -177,6 +216,93 @@ async def register_obligation_cancel(message : Message, state : FSMContext) -> N
         "Отмена регистрации существующего обязательства",
         reply_markup= obligations_keyboard
     )
+
+@router.message(StateFilter(CreateObligationState), F.text == "❌ Отмена")
+async def add_new_obligation_cancel(message : Message, state : FSMContext) -> None:
+
+    await state.clear()
+
+    await message.answer(
+        "Отмена добавления нового обязательства\n",
+        reply_markup= obligations_keyboard
+    )
+
+@router.message(StateFilter(CreateObligationState), F.text == "⬅️ Назад")
+async def add_new_obligation_back(message : Message, state : FSMContext) -> None:
+
+    current_state = await state.get_state()
+
+    if current_state == CreateObligationState.counterparty.state:
+
+        await state.clear()
+
+        await message.answer(
+            "Отмена добавления нового обязательства\n",
+            reply_markup= obligations_keyboard
+        )
+
+    elif current_state == CreateObligationState.amount.state:
+
+        await state.set_state(CreateObligationState.counterparty)
+
+        await message.answer(
+            "Введите контрагента\n",
+            reply_markup= fsm_navigation_keyboard
+        )
+
+    elif current_state == CreateObligationState.currency.state:
+
+        await state.set_state(CreateObligationState.amount)
+
+        await message.answer(
+            "Введите начальную сумму обязательства\n",
+            reply_markup= fsm_navigation_keyboard
+        )
+
+    elif current_state == CreateObligationState.account.state:
+
+        await state.set_state(CreateObligationState.currency)
+
+        await message.answer(
+            "Выберите валюту обязательства\n",
+            reply_markup= currency_select_keyboard()
+        )
+
+    elif current_state == CreateObligationState.start_date.state:
+
+        await state.set_state(CreateObligationState.account)
+
+        await message.answer(
+            "Выберите счёт для обязательства\n",
+            reply_markup= accounts_select_keyboard()
+        )
+
+    elif current_state == CreateObligationState.end_date.state:
+
+        await state.set_state(CreateObligationState.start_date)
+
+        await message.answer(
+            "Введите дату начала обязательства в формате ДД.ММ.ГГГГ\n",
+            reply_markup= fsm_navigation_keyboard
+        )
+
+    elif current_state == CreateObligationState.comment.state:
+
+        await state.set_state(CreateObligationState.end_date)
+
+        await message.answer(
+            "Введите дату окончания обязательства в формате ДД.ММ.ГГГГ\n Данный параметр можно пропустить",
+            reply_markup= fsm_option_keyboard
+        )
+
+    elif current_state == CreateObligationState.confirmation.state:
+
+        await state.set_state(CreateObligationState.comment)
+
+        await message.answer(
+            "Введите назначение обязательства\n",
+            reply_markup= fsm_option_keyboard
+        )
 
 @router.message(StateFilter(RegisterObligationState), F.text == "⬅️ Назад")
 async def register_obligation_back(message : Message, state : FSMContext) -> None:
@@ -265,6 +391,10 @@ async def register_obligation_back(message : Message, state : FSMContext) -> Non
             "Введите цель обязательства",
             reply_markup= fsm_option_keyboard
         )
+
+# Блок обработчиков для функции регистрации существующего обязательства
+# В результате получаем объект Obligtions который после передаем для сохранения обязательства в базе
+# Регистрация существующего обязательства не меняет баланс существующего счета
 
 @router.message(StateFilter(RegisterObligationState.obligation_type), F.text.in_({"📥 Долг","📤 Займ"}))
 async def register_obligation_type(message : Message, state : FSMContext) -> None:
@@ -668,3 +798,100 @@ async def register_obligation_confirmation(message : Message, state : FSMContext
         reply_markup = obligations_keyboard
     )
 
+# Блок обработчиков для функции добавления нового обязательства
+# В результате получаем объект Obligtions который после передаем для сохранения обязательства в базе
+# Добавление нового обязательства  меняет баланс существующего счета
+
+@router.message(CreateObligationState.counterparty)
+async def add_obligation_counterparty(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("Введите контрагента текстом\n")
+
+        return
+
+    counterparty = message.text.strip()
+
+    if not counterparty:
+
+        await message.answer("Контрагент не может быть пустым\n")
+
+        return
+
+    await state.update_data(counterparty= counterparty)
+
+    await state.set_state(CreateObligationState.amount)
+
+    await message.answer(
+        "Введите начальную сумму обязательства\n",
+        reply_markup= fsm_navigation_keyboard
+    )
+
+@router.message(CreateObligationState.amount)
+async def add_obligation_amount(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("Введите начальную сумму обязательства\n")
+
+        return
+
+    amount = message.text.strip()
+
+    if not amount:
+
+        await message.answer("Начальная сумма обязательства не может быть пустой\n")
+
+        return
+
+    try:
+
+        amount = validate_amount(amount)
+
+    except (ValueError, TypeError) as error:
+
+        await message.answer(str(error))
+
+        return
+
+    await state.update_data(amount = str(amount))
+
+    await state.set_state(CreateObligationState.currency)
+
+    await message.answer(
+            "Выберите валюту обязательства\n",
+            reply_markup= currency_select_keyboard()
+        )
+
+@router.message(CreateObligationState.currency)
+async def add_obligation_currency(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("Выберите валюту обязательства\n")
+
+        return
+
+    currency = message.text.strip().upper()
+
+    if not currency:
+
+        await message.answer("Валюта обязательства не может быть пустой\n")
+
+        return
+
+    if currency not in CurrencyType:
+
+        await message.answer("Введённая валюта не поддерживается\n")
+
+        return
+
+    await state.update_data(currency = currency)
+
+    await state.set_state(CreateObligationState.account)
+
+    await message.answer(
+        "Выберите счёт для исполнения обязательства\n",
+        reply_markup= accounts_select_keyboard()
+    )   
