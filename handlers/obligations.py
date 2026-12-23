@@ -270,11 +270,42 @@ async def add_new_obligation_back(message : Message, state : FSMContext) -> None
 
     elif current_state == CreateObligationState.start_date.state:
 
+        user = await get_active_user(message, main_keyboard)
+
+        if user is None:
+
+            return
+
+        account_list = account_repository.get_active_accounts(user_id= user.user_id)
+
+        accounts = []
+
+        data = await state.get_data()
+
+        currency = data["currency"]
+
+        for account in account_list:
+
+            if account.currency == currency:
+
+                accounts.append(account)
+
+        if not accounts:
+
+            await state.set_state(CreateObligationState.currency)
+
+            await message.answer(
+                f"У вас нет активных счетов в валюте {currency}\n",
+                reply_markup= currency_select_keyboard()
+            )
+
+            return
+
         await state.set_state(CreateObligationState.account)
 
         await message.answer(
             "Выберите счёт для обязательства\n",
-            reply_markup= accounts_select_keyboard()
+            reply_markup= accounts_select_keyboard(accounts)
         )
 
     elif current_state == CreateObligationState.end_date.state:
@@ -887,11 +918,57 @@ async def add_obligation_currency(message : Message, state : FSMContext) -> None
 
         return
 
+    user = await get_active_user(message, main_keyboard)
+
+    if user is None:
+
+        return
+
+    account_list = account_repository.get_active_accounts(user_id= user.user_id)
+
+    accounts = []
+
+    for account in account_list:
+
+        if account.currency == currency:
+
+            accounts.append(account)
+
+    if not accounts:
+
+        await message.answer(
+            f"У вас нет активных счетов в валюте {currency}\n",
+            reply_markup= currency_select_keyboard()
+        )
+
+        return
+
     await state.update_data(currency = currency)
 
     await state.set_state(CreateObligationState.account)
 
     await message.answer(
         "Выберите счёт для исполнения обязательства\n",
-        reply_markup= accounts_select_keyboard()
-    )   
+        reply_markup= accounts_select_keyboard(accounts)
+    )
+
+@router.message(CreateObligationState.account)
+async def add_obligation_account(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("Выберите валюту обязательства\n")
+
+        return
+
+    account_name = message.text.strip()
+
+    if not account_name:
+
+        await message.answer("Валюта обязательства не может быть пустой\n")
+
+        return
+
+    data = await state.get_data()
+
+    currency = data["currency"]

@@ -26,6 +26,7 @@ def accounts_select_keyboard(accounts) -> ReplyKeyboardMarkup:
         builder.adjust(2)
 
     builder.row(
+        KeyboardButton(text="⬅️ Назад"),
         KeyboardButton(text="❌ Отмена")
     )
 
