@@ -957,7 +957,7 @@ async def add_obligation_account(message : Message, state : FSMContext) -> None:
 
     if message.text is None:
 
-        await message.answer("Выберите валюту обязательства\n")
+        await message.answer("Выберите счёт для исполнения обязательства\n")
 
         return
 
@@ -965,10 +965,187 @@ async def add_obligation_account(message : Message, state : FSMContext) -> None:
 
     if not account_name:
 
-        await message.answer("Валюта обязательства не может быть пустой\n")
+        await message.answer("Счёт обязательства не может быть пустым\n")
+
+        return
+
+    user = await get_active_user(message, main_keyboard)
+
+    if user is None:
+        return
+
+    accounts = account_repository.get_active_accounts(user_id= user.user_id)
+
+    selected_accounts = []
+
+    data = await state.get_data()
+    
+    currency = data["currency"]
+
+    for account in accounts:
+
+        if account.currency != currency:
+
+            continue
+
+        if account.product_name is not None:
+
+            button_text = f"{account.source}\n{account.product_name}"
+
+        else:
+
+            button_text = account.source
+
+        if button_text == account_name:
+
+            selected_accounts.append(account.object_number)
+
+
+    if len(selected_accounts) == 0:
+
+        await message.answer("Выбранный счёт не найден\n")
+
+        return
+
+    elif len(selected_accounts) == 1:
+
+        account_id = selected_accounts[0]
+
+    elif len(selected_accounts) >= 2:
+
+        await message.answer(
+                "Найдено несколько счетов с одинаковым названием.\n"
+                "Невозможно однозначно определить счёт.",
+        )
+
+        return
+
+    await state.update_data(account_id = account_id)
+
+    await state.set_state(CreateObligationState.start_date)
+
+    await message.answer(
+        "Введите дату начала обязательства в формате ДД.ММ.ГГГГ\n",
+        reply_markup= fsm_navigation_keyboard
+    )
+
+@router.message(CreateObligationState.start_date)
+async def add_obligation_start_date(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("Введите дату начала обязательства в формате ДД.ММ.ГГГГ\n")
+
+        return
+
+    start_date = message.text.strip()
+
+    if not start_date:
+
+        await message.answer("Дата начала обязательства не может быть пустой")
+
+        return
+
+    try:
+
+        start_date = datetime.strptime(start_date, "%d.%m.%Y").date()
+
+    except ValueError:
+
+        await message.answer("Введите дату в корректном формате ДД.ММ.ГГГГ\n")
+
+        return
+
+    if start_date > date.today():
+
+        await message.answer("Дата начала обязательства не может быть в будущем")
+
+        return
+
+    await state.update_data(start_date = start_date.isoformat())
+
+    await state.set_state(CreateObligationState.end_date)
+
+    await message.answer(
+        "Введите дату окончания обязательства если она есть\n",
+        reply_markup= fsm_option_keyboard
+    )
+
+
+@router.message(CreateObligationState.end_date)
+async def add_obligation_end_date(message : Message, state : FSMContext) -> None:
+    
+    if message.text is None:
+    
+        await message.answer("Введите дату окончания обязательства\n")
+    
+        return
+
+    if message.text == "➡️ Пропустить":
+
+        await state.update_data(end_date = None)
+
+        await state.set_state(CreateObligationState.comment)
+
+        await message.answer(
+            "Введите цель обязательства или комментарий\n",
+            reply_markup= fsm_option_keyboard
+        )
+
+        return
+
+    end_date = message.text.strip()
+
+    if not end_date:
+        
+        await message.answer("Дата не может быть пустой\n")
+
+        return 
+
+    try:
+
+        end_date = datetime.strptime(end_date, "%d.%m.%Y").date()
+
+    except ValueError:
+
+        await message.answer("Введите дату в корректном формате ДД.ММ.ГГГГ\n")
 
         return
 
     data = await state.get_data()
 
-    currency = data["currency"]
+    start_date = date.fromisoformat(data["start_date"])
+
+    if end_date < start_date:
+
+        await message.answer("Дата окончания обязательства не может быть раньше даты начала\n")
+
+        return
+
+    await state.update_data(end_date = end_date.isoformat())
+
+    await state.set_state(CreateObligationState.comment)
+
+    await message.answer(
+        "Введите цель обязательства или комментарий\n",
+        reply_markup= fsm_option_keyboard
+    )
+
+@router.message(CreateObligationState.comment)
+async def add_obligation_comment(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("")
+
+        return
+
+    comment = message.text.strip()
+
+    if not comment:
+
+        await message.answer("")
+
+        return
+
+    
