@@ -82,7 +82,7 @@ async def return_to_main_handler(message : Message, state : FSMContext):
         reply_markup= main_keyboard
     )
 
-@router.message(F.text == "📙 Список обязательств")
+@router.message(StateFilter(None), F.text == "📙 Список обязательств")
 async def obligation_list(message: Message, state : FSMContext):
 
     await state.clear()
@@ -163,7 +163,7 @@ async def obligation_list(message: Message, state : FSMContext):
     await message.answer(message_text,
                          reply_markup= obligations_keyboard)
 
-@router.message(F.text =="➕Добавить существующее")
+@router.message(StateFilter(None), F.text =="➕Добавить существующее")
 async def register_obligation(message : Message, state : FSMContext) -> None:
 
     user = await get_active_user(message, main_keyboard)
@@ -322,7 +322,7 @@ async def add_new_obligation_back(message : Message, state : FSMContext) -> None
         await state.set_state(CreateObligationState.end_date)
 
         await message.answer(
-            "Введите дату окончания обязательства в формате ДД.ММ.ГГГГ\n Данный параметр можно пропустить",
+            "Введите дату окончания обязательства если она есть",
             reply_markup= fsm_option_keyboard
         )
 
@@ -699,7 +699,7 @@ async def register_obligation_comment(message : Message, state : FSMContext) -> 
 
     if not comment:
         
-        await message.answer("Комментарий не может быть пустой\n")
+        await message.answer("Комментарий не может быть пустым\n")
 
         return
 
@@ -1011,6 +1011,42 @@ async def add_obligation_account(message : Message, state : FSMContext) -> None:
 
         account_id = selected_accounts[0]
 
+        amount = Decimal(data["amount"])
+        obligation_type = data["obligation_type"]
+
+        selected_account = account_repository.get_account_by_id(account_id, user.user_id)
+
+        if selected_account is None:
+
+            await message.answer("Выбранный счёт не найден\n")
+
+            return
+
+        if not selected_account.is_active:
+
+            await message.answer("Выбранный счёт не активен\n")
+
+            return
+
+        if selected_account.currency != currency:
+
+            await message.answer("Валюта выбранного счёта не соответствует валюте обязательства\n")
+
+            return
+
+        if obligation_type == ObligationType.LOAN.value:
+
+            if selected_account.balance < amount:
+
+                await message.answer(
+                    "Недостаточно средств на выбранном счёте.\n"
+                    f"Доступно: {selected_account.balance:,.2f} {currency}\n"
+                    f"Необходимо: {amount:,.2f} {currency}\n\n"
+                    "Выберите другой счёт или вернитесь назад."
+                )
+
+                return
+
     elif len(selected_accounts) >= 2:
 
         await message.answer(
@@ -1136,7 +1172,7 @@ async def add_obligation_comment(message : Message, state : FSMContext) -> None:
 
     if message.text is None:
 
-        await message.answer("")
+        await message.answer("Введите цель обязательства или комментарий\n")
 
         return
 
@@ -1144,8 +1180,119 @@ async def add_obligation_comment(message : Message, state : FSMContext) -> None:
 
     if not comment:
 
-        await message.answer("")
+        await message.answer("Комментарий не может быть пустым\n")
 
         return
 
-    
+    if message.text == "➡️ Пропустить":
+
+        comment = ""
+
+    await state.update_data(comment = comment)
+
+    data = await state.get_data()
+
+    obligation_type = data["obligation_type"]
+    counterparty = data["counterparty"]
+    amount = Decimal(data["amount"])
+    currency = data["currency"]
+    account_id = data["account_id"]
+    start_date = date.fromisoformat(data["start_date"]).strftime("%d.%m.%Y")
+    end_date = (
+        date.fromisoformat(data["end_date"]).strftime("%d.%m.%Y")
+        if data["end_date"] is not None
+        else "Не установлена"
+    )
+    comment_text = data["comment"] or "Не указан"
+
+    user = await get_active_user(message, main_keyboard)
+
+    if user is None:
+        return
+
+    account = account_repository.get_account_by_id(account_id= account_id, user_id= user.user_id)
+
+    if account is None:
+
+        await message.answer("Выбранный счёт не найден\n")
+
+        return
+
+    if not account.is_active:
+
+        await message.answer("Выбранный счёт не активен\n")
+
+        return
+
+    if account.currency != currency:
+
+        await message.answer("Валюта выбранного счёта не соответсвует валюте обязательства\n")
+
+        return
+
+    account_name = (
+        f"{account.source} - {account.product_name}"
+        if account.product_name is not None
+        else f"{account.source}"
+    )
+
+    current_balance = account.balance
+
+    if obligation_type == ObligationType.DEBT.value:
+
+        expected_balance = current_balance + amount
+
+        obligation_type_text = "🔴 ДОЛГ"
+
+    elif obligation_type == ObligationType.LOAN.value:
+
+        if account.balance < amount:
+
+            await state.set_state(CreateObligationState.amount)
+
+            await message.answer(
+                "Недостаточно средств на выбранном счёте.\n"
+                f"Доступно: {current_balance:,.2f} {currency}\n"
+                f"Необходимо: {amount:,.2f} {currency}\n\n"
+                "Введите новую сумму обязательства\n",
+                reply_markup=fsm_navigation_keyboard
+            )
+
+            return
+
+        expected_balance = current_balance - amount
+
+        obligation_type_text = "🟢 ЗАЙМ"
+
+    else:
+
+        await message.answer("Неизвестный тип обязательства\n")
+
+        return
+
+    amount_text = f"{amount:,.2f}".replace(","," ")
+    expected_balance_text = f"{expected_balance:,.2f}".replace(","," ")
+    current_balance_text = f"{current_balance:,.2f}".replace(","," ")
+
+    message_text = "Создание нового обязательства:\n\n"
+
+    message_text += (
+        f"{obligation_type_text}\n\n"
+        f"Контрагент: {counterparty}\n"
+        f"Сумма: {amount_text} {currency}\n"
+        f"Счёт: {account_name}\n"
+        f"Дата начала: {start_date}\n"
+        f"Дата возврата: {end_date}\n"
+        f"Комментарий: {comment_text}\n\n"
+        f"Изменение баланса:\n\n"
+        f"Текущий баланс: {current_balance_text} {currency}\n"
+        f"Ожидаемый баланс: {expected_balance_text} {currency}\n\n"
+        f"Проверьте введенные данные перед подтверждением операции"
+    )
+
+    await state.set_state(CreateObligationState.confirmation)
+
+    await message.answer(
+        message_text,
+        reply_markup= obligation_confirm_keyboard
+    )

@@ -237,8 +237,8 @@ fsm_option_keyboard = ReplyKeyboardMarkup(
             KeyboardButton(text= "➡️ Пропустить")
         ],
         [
-            KeyboardButton(text= "❌ Отмена"),
-            KeyboardButton(text= "⬅️ Назад")
+            KeyboardButton(text= "⬅️ Назад"),
+            KeyboardButton(text= "❌ Отмена")
         ],
     ],
     resize_keyboard= True
