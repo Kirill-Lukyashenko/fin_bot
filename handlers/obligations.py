@@ -102,8 +102,8 @@ async def obligation_list(message: Message, state : FSMContext):
         return
 
     debt_text = ""
-    loan_text = ""                                                                                                                                                                                                                           
-
+    loan_text = ""
+    
     for obligation in obligations:
 
         amount = f"{obligation.amount:,.2f}".replace(",", " ")
@@ -1295,4 +1295,102 @@ async def add_obligation_comment(message : Message, state : FSMContext) -> None:
     await message.answer(
         message_text,
         reply_markup= obligation_confirm_keyboard
+    )
+
+@router.message(CreateObligationState.confirmation, F.text == "✅ Подтвердить обязательство")
+async def add_obligation_confirmation(message : Message, state : FSMContext) -> None:
+
+    user = await get_active_user(message, main_keyboard)
+
+    if user is None:
+
+        return
+
+    data = await state.get_data()
+
+    try:
+
+        account_id = data["account_id"]
+
+        account = account_repository.get_account_by_id(account_id= account_id, user_id= user.user_id)
+
+        if account is None:
+            raise ValueError("Выбранный счёт не найден")
+
+        if not account.is_active:
+            raise ValueError("Выбранный счёт не активен")
+
+        if account.currency != data["currency"]:
+            raise ValueError("Валюта счёта не соответствует валюте обязательства")
+
+        end_date = (
+            date.fromisoformat(data["end_date"])
+            if data["end_date"] is not None
+            else None
+        )
+
+        obligation = Obligation(
+            obligation_id= None,
+            user_id= user.user_id,
+            obligation_type= ObligationType(data["obligation_type"]),
+            counterparty= data["counterparty"],
+            amount= Decimal(data["amount"]),
+            remaining_amount= Decimal(data["amount"]),
+            currency= CurrencyType(data["currency"]),
+            start_date= date.fromisoformat(data["start_date"]),
+            end_date= end_date,
+            comment= data["comment"],
+            is_active= True
+        )
+
+        obligation_service.create_obligation(obligation= obligation, account= account, user_id= user.user_id)
+
+    except (InvalidOperation, ValueError, TypeError) as error:
+
+        await message.answer(
+            f"Ошибка регистрации обязательства:\n{error}"
+        )
+
+        return
+
+    except KeyError:
+
+        await state.clear()
+
+        await message.answer(
+            "Данные регистрации неполные. Начните регистрацию заново.",
+            reply_markup = obligations_keyboard
+        )
+
+        return
+
+    except sqlite3.Error:
+
+        await message.answer(
+            "Ошибка базы данных. Попробуйте повторить операцию."
+        )
+
+        return
+
+    await state.clear()
+
+    message_text = "Обязательство успешно добавлено\n\n"
+
+    if obligation.obligation_type == ObligationType.DEBT:
+
+        counterparty_text = f"{obligation.counterparty} выдал/а вам в долг"
+
+    elif obligation.obligation_type == ObligationType.LOAN:
+
+        counterparty_text = f"{obligation.counterparty} получил/а от вас займ"
+
+    amount_text = f"{obligation.amount:,.2f}".replace(","," ")
+
+    message_text += (
+        f"{counterparty_text} {amount_text} {obligation.currency.value}"
+    )
+
+    await message.answer(
+        message_text,
+        reply_markup = obligations_keyboard
     )
