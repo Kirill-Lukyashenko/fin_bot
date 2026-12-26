@@ -62,6 +62,15 @@ class CreateObligationState(StatesGroup):
     comment = State()
     confirmation = State()
 
+class RepayObligationState(StatesGroup):
+
+    obligation_type = State()
+    obligation = State()
+    amount = State()
+    account = State()
+    repayment_date = State()
+    confirmation = State()
+
 @router.message(F.text == "📝 Обязательства")
 async def obligations_handler(message : Message, state : FSMContext):
 
@@ -103,7 +112,7 @@ async def obligation_list(message: Message, state : FSMContext):
 
     debt_text = ""
     loan_text = ""
-    
+
     for obligation in obligations:
 
         amount = f"{obligation.amount:,.2f}".replace(",", " ")
