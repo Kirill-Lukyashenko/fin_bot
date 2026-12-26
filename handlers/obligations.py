@@ -145,7 +145,7 @@ async def obligation_list(message: Message, state : FSMContext):
                 f"Дата возврата: {end_date}\n"
                 f"Цель получения: {obligation.comment}\n\n"
                 f"Прогресс погашения: {repayment_percent:.1f} %\n"
-                "___________________\n\n"
+                "_________________________________________\n\n"
             )
 
         elif obligation.obligation_type == ObligationType.LOAN:
@@ -160,7 +160,7 @@ async def obligation_list(message: Message, state : FSMContext):
                 f"Дата возврата: {end_date}\n"
                 f"Цель выдачи: {obligation.comment}\n\n"
                 f"Прогресс возврата: {repayment_percent:.1f} %\n"
-                "___________________\n\n"
+                "_________________________________________\n\n"
             )
 
     message_text = (
