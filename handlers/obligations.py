@@ -172,7 +172,7 @@ async def obligation_list(message: Message, state : FSMContext):
     await message.answer(message_text,
                          reply_markup= obligations_keyboard)
 
-@router.message(StateFilter(None), F.text =="➕Добавить существующее")
+@router.message(StateFilter(None), F.text =="📨Добавить существующее")
 async def register_obligation(message : Message, state : FSMContext) -> None:
 
     user = await get_active_user(message, main_keyboard)
@@ -216,6 +216,17 @@ async def add_new_obligation(message : Message, state : FSMContext) -> None:
         reply_markup= fsm_navigation_keyboard
     )
 
+@router.message(StateFilter(None), F.text == "💸Погасить обязательство")
+async def repay_obligation(message : Message, state : FSMContext) -> None:
+
+    user = get_active_user(message, obligations_keyboard)
+
+    if user is None:
+
+        return
+
+    await state.clear()
+    
 @router.message(StateFilter(RegisterObligationState), F.text == "❌ Отмена")
 async def register_obligation_cancel(message : Message, state : FSMContext) -> None:
 

@@ -32,6 +32,7 @@ class CreateIncome(StatesGroup):
 
     account_id = State()
     amount = State()
+    transaction_date = State()
     category = State()
     comment = State()
     confirm = State()
@@ -40,6 +41,7 @@ class CreateExpense(StatesGroup):
 
     account_id = State()
     amount = State()
+    transaction_date = State()
     category = State()
     comment = State()
     confirm = State()

@@ -201,8 +201,8 @@ obligations_keyboard = ReplyKeyboardMarkup(
             KeyboardButton(text="📤 Займ")
         ],
         [
-            KeyboardButton(text="➕Добавить существующее"),
-            KeyboardButton(text="💸Погасить существующее")
+            KeyboardButton(text="📨Добавить существующее"),
+            KeyboardButton(text="💸Погасить обязательство")
         ],
         [
             KeyboardButton(text="📙 Список обязательств")
