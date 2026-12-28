@@ -24,7 +24,8 @@ from keyboards import (
     currency_select_keyboard,
     fsm_option_keyboard,
     obligation_confirm_keyboard,
-    accounts_select_keyboard
+    accounts_select_keyboard,
+    repay_obligation_type_keyboard
 )
 
 router = Router()
@@ -219,13 +220,20 @@ async def add_new_obligation(message : Message, state : FSMContext) -> None:
 @router.message(StateFilter(None), F.text == "💸Погасить обязательство")
 async def repay_obligation(message : Message, state : FSMContext) -> None:
 
-    user = get_active_user(message, obligations_keyboard)
+    user = await get_active_user(message, obligations_keyboard)
 
     if user is None:
 
         return
 
     await state.clear()
+
+    await state.set_state(RepayObligationState.obligation_type)
+
+    await message.answer(
+        "Выберите тип обязательства\n",
+        reply_markup= repay_obligation_type_keyboard
+    )
     
 @router.message(StateFilter(RegisterObligationState), F.text == "❌ Отмена")
 async def register_obligation_cancel(message : Message, state : FSMContext) -> None:
@@ -244,6 +252,16 @@ async def add_new_obligation_cancel(message : Message, state : FSMContext) -> No
 
     await message.answer(
         "Отмена добавления нового обязательства\n",
+        reply_markup= obligations_keyboard
+    )
+
+@router.message(StateFilter(RepayObligationState),F.text == "❌ Отмена")
+async def repay_obligation_cancel(message : Message, state : FSMContext) -> None:
+
+    await state.clear()
+
+    await message.answer(
+        "Отмена полного или частичного погашения обязательства\n",
         reply_markup= obligations_keyboard
     )
 
@@ -442,6 +460,13 @@ async def register_obligation_back(message : Message, state : FSMContext) -> Non
             "Введите цель обязательства",
             reply_markup= fsm_option_keyboard
         )
+
+@router.message(StateFilter(RepayObligationState), F.text == "⬅️ Назад")
+async def repay_obligation_back(message : Message, state : FSMContext) -> None:
+
+    current_state = await state.get_state()
+
+    
 
 # Блок обработчиков для функции регистрации существующего обязательства
 # В результате получаем объект Obligtions который после передаем для сохранения обязательства в базе

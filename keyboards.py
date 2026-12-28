@@ -256,3 +256,17 @@ obligation_confirm_keyboard = ReplyKeyboardMarkup(
     ],
     resize_keyboard= True
 )
+
+repay_obligation_type_keyboard = ReplyKeyboardMarkup(
+    keyboard=[
+        [
+            KeyboardButton(text = "📥 Долг"),
+            KeyboardButton(text = "📤 Займ")
+        ],
+        [
+            KeyboardButton(text = "⬅️ Назад"),
+            KeyboardButton(text = "❌ Отмена")
+        ],
+    ],
+    resize_keyboard= True
+)
