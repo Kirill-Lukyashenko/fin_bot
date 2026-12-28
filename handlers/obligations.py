@@ -25,7 +25,8 @@ from keyboards import (
     fsm_option_keyboard,
     obligation_confirm_keyboard,
     accounts_select_keyboard,
-    repay_obligation_type_keyboard
+    repay_obligation_type_keyboard,
+    obligations_select_keyboard
 )
 
 router = Router()
@@ -1438,4 +1439,73 @@ async def add_obligation_confirmation(message : Message, state : FSMContext) -> 
     await message.answer(
         message_text,
         reply_markup = obligations_keyboard
+    )
+
+
+# Блок обработчиков для функции частичного или полного погашения обязательства
+# В результате деактивируется обязательство или меняется оставшаяся сумма, действие изменяет баланс счёта
+
+@router.message(RepayObligationState.obligation_type)
+async def repay_obligation_type(message : Message, state : FSMContext) -> None:
+
+    user = await get_active_user(message, obligations_keyboard)
+
+    if user is None:
+
+        return
+
+    if message.text is None:
+
+        await message.answer("Выберите тип обязательства\n")
+
+        return
+
+    message_by_user = message.text.strip()
+
+    if not message_by_user:
+
+        await message.answer("Тип обязательства не может быть пустым\n")
+
+        return
+
+    if message_by_user == "📥 Долг":
+
+        obligation_type = ObligationType.DEBT
+
+    elif message_by_user == "📤 Займ":
+
+        obligation_type = ObligationType.LOAN
+
+    else:
+
+        await message.answer("Выберите корректный тип обязательства\n")
+
+        return
+
+    obligations = obligation_repository.get_obligations_by_user_id(user.user_id)
+
+    obligations_by_type = []
+
+    for obligation in obligations:
+
+        if obligation.obligation_type == obligation_type:
+
+            obligations_by_type.append(obligation)
+
+    if not obligations_by_type:
+
+        await message.answer(
+            "У вас нет активных обязательств выбранного типа\n",
+            reply_markup= repay_obligation_type_keyboard
+        )
+
+        return
+
+    await state.update_data(obligation_type = obligation_type.value)
+
+    await state.set_state(RepayObligationState.obligation)
+
+    await message.answer(
+        "Выберите обязательство для погашения\n",
+        reply_markup= obligations_select_keyboard(obligations_by_type)
     )

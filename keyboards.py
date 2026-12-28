@@ -34,6 +34,37 @@ def accounts_select_keyboard(accounts) -> ReplyKeyboardMarkup:
         resize_keyboard=True
     )
 
+def obligations_select_keyboard(obligations) -> ReplyKeyboardMarkup:
+
+    builder = ReplyKeyboardBuilder()
+
+    for obligation in obligations:
+
+        amount_text = f"{obligation.remaining_amount:,.2f}".replace(",", " ")
+
+        button_text = (
+            f"#{obligation.obligation_id} - {obligation.counterparty}\n"
+            f"{amount_text} {obligation.currency.value}"
+        )
+
+        builder.add(
+            KeyboardButton(text = button_text)
+        )
+
+    if len(obligations) <= 4:
+        builder.adjust(1)
+    else:
+        builder.adjust(2)
+
+    builder.row(
+        KeyboardButton(text="⬅️ Назад"),
+        KeyboardButton(text="❌ Отмена")
+    )
+
+    return builder.as_markup(
+        resize_keyboard = True
+    )    
+
 def currency_select_keyboard() -> ReplyKeyboardMarkup:
 
     builder = ReplyKeyboardBuilder()
