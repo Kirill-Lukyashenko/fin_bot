@@ -1509,3 +1509,532 @@ async def repay_obligation_type(message : Message, state : FSMContext) -> None:
         "Выберите обязательство для погашения\n",
         reply_markup= obligations_select_keyboard(obligations_by_type)
     )
+
+@router.message(RepayObligationState.obligation)
+async def obligation_repay_obligation(message: Message, state : FSMContext) -> None:
+
+    user = await get_active_user(message, obligations_keyboard)
+
+    if user is None:
+
+        return
+
+    if message.text is None:
+
+        await message.answer("Выберите ваше обязательство\n")
+
+        return
+
+    obligation_text = message.text.strip()
+
+    if not obligation_text:
+
+        await message.answer("Обязательство не может быть пустым\n")
+
+        return
+
+    try:
+
+        obligation_id = int(obligation_text.split(" - ",1)[0].removeprefix("#"))
+
+    except ValueError:
+
+        await message.answer("Выберите корректное обязательство\n")
+
+        return
+
+    if obligation_id <= 0:
+
+        await message.answer("Некорректный идентификатор обязательства\n")
+
+        return
+
+    obligation = obligation_repository.get_obligation_by_id(obligation_id, user.user_id)
+
+    data = await state.get_data()
+
+    if obligation is None:
+
+        await message.answer("Обязательство не найдено\n")
+
+        return
+
+    if not obligation.is_active:
+
+        await message.answer("Обязательство уже деактивировано\n")
+
+        return
+
+    if obligation.remaining_amount <= 0:
+
+        await message.answer("Обязательство уже полностью погашено\n")
+
+        return
+
+    if obligation.obligation_type.value != data["obligation_type"]:
+
+        await message.answer("Тип обязательства не соответствует выбранному\n")
+
+        return
+
+    await state.update_data(obligation_id = obligation_id)
+
+    await state.set_state(RepayObligationState.amount)
+
+    remaining_amount = f"{obligation.remaining_amount:,.2f}".replace(","," ")
+
+    type_text = ""
+
+    if obligation.obligation_type == ObligationType.DEBT:
+
+        type_text = "Вы должны еще:"
+
+    elif obligation.obligation_type == ObligationType.LOAN:
+
+        type_text = "Вам должны еще:"
+
+    answer_text = (
+        f"Контрагент: {obligation.counterparty}\n"
+        f"{type_text} {remaining_amount} {obligation.currency.value}\n\n"
+        f"Введите сумму погашения\n"
+    )
+
+    await message.answer(
+        answer_text,
+        reply_markup= fsm_navigation_keyboard
+    )
+
+@router.message(RepayObligationState.amount)
+async def amount_repay_obligation(message : Message, state : FSMContext) -> None:
+
+    user = await get_active_user(message, obligations_keyboard)
+
+    if user is None:
+
+        return
+
+    if message.text is None:
+
+        await message.answer("Введите сумму погашения\n")
+
+        return
+
+    repay_amount_by_user = message.text.strip()
+
+    if not repay_amount_by_user:
+
+        await message.answer("Сумма погашения не может быть пустой\n")
+
+        return
+
+    try:
+
+        repay_amount = validate_amount(repay_amount_by_user)
+
+    except (ValueError, TypeError, InvalidOperation) as error:
+
+        await message.answer(
+            f"Ошибка проверки суммы погашения: {error}\n"
+        )
+
+        return
+
+    data = await state.get_data()
+
+    obligation_id = int(data["obligation_id"])
+
+    obligation = obligation_repository.get_obligation_by_id(obligation_id, user.user_id)
+
+    if obligation is None:
+
+        await message.answer("Обязательство не найдено в базе\n")
+
+        return
+
+    if not obligation.is_active:
+
+        await message.answer("Обязательство деактивировано\n")
+
+        return
+
+    if obligation.remaining_amount <= 0:
+
+        await message.answer("Обязательство уже полностью погашено\n")
+
+        return
+
+    if obligation.obligation_type.value != data["obligation_type"]:
+
+        await message.answer("Тип обязательства не соответствует выбранному\n")
+
+        return
+
+    if repay_amount > obligation.remaining_amount:
+
+        await message.answer("Введенная сумма больше чем оставшаяся сумма обязательства\n")
+
+        return
+
+    currency = obligation.currency.value
+
+    accounts = account_repository.get_active_accounts(user.user_id)
+
+    if not accounts:
+
+        await message.answer("У пользователя нет активных счетов\n")
+
+        return
+
+    accounts_by_currency = []
+
+    for account in accounts:
+
+        if account.currency == currency:
+
+            accounts_by_currency.append(account)
+
+    if not accounts_by_currency:
+
+        await message.answer("Нет счетов с соответствующей обязательству валютой\n")
+
+        return
+
+    await state.update_data(repay_amount = str(repay_amount))
+
+    await state.set_state(RepayObligationState.account)
+
+    await message.answer(
+        "Выберите счёт для погашения обязательства\n",
+        reply_markup= accounts_select_keyboard(accounts_by_currency)
+    )
+
+@router.message(RepayObligationState.account)
+async def account_repay_obligation(message : Message, state : FSMContext) -> None:
+
+    if message.text is None:
+
+        await message.answer("Выберите счёт для погашения обязательства\n")
+
+        return
+
+    message_by_user = message.text.strip()
+
+    if not message_by_user:
+
+        await message.answer("Счёт для погашения обязательства не может быть пустым\n")
+
+        return
+
+    user = await get_active_user(message, obligations_keyboard)
+
+    if user is None:
+
+        return
+
+    data = await state.get_data()
+
+    data_obligation_type = data["obligation_type"]
+    data_obligation_id = int(data["obligation_id"])
+    data_repay_amount = Decimal(data["repay_amount"])
+
+    obligation = obligation_repository.get_obligation_by_id(data_obligation_id, user.user_id)
+
+    if obligation is None:
+
+        await message.answer("Обязательство не найдено\n")
+
+        return
+
+    if not obligation.is_active:
+
+        await message.answer("Обязательство деактивировано\n")
+
+        return
+
+    if obligation.remaining_amount <= 0:
+
+        await message.answer("Обязательство уже полностью погашено\n")
+
+        return
+
+    if obligation.obligation_type.value != data_obligation_type:
+
+        await message.answer("Тип обязательства не соответствует выбранному\n")
+
+        return
+
+    if data_repay_amount > obligation.remaining_amount:
+
+        await message.answer("Сумма погашения не может быть больше оставшейся суммы\n")
+
+        return
+
+    accounts = account_repository.get_active_accounts(user.user_id)
+
+    if not accounts:
+
+        await message.answer("У пользователя нет активных счетов\n")
+
+        return
+
+    currency = obligation.currency.value
+
+    selected_accounts = []
+
+    for account in accounts:
+
+        if account.currency != currency:
+
+            continue
+
+        if account.product_name is not None:
+
+            button_text = f"{account.source}\n{account.product_name}"
+
+        else:
+
+            button_text = account.source
+
+        if button_text == message_by_user:
+
+            selected_accounts.append(account)
+
+    if not selected_accounts:
+
+        await message.answer(
+            "Выбранный счёт не найден\n"
+        )
+
+        return
+
+    if len(selected_accounts) > 1:
+
+        await message.answer(
+            "Найдено несколько счетов с одинаковым названием.\n"
+            "Невозможно однозначно определить счёт.\n"
+        )
+
+        return
+
+    selected_account = selected_accounts[0]
+
+    if obligation.obligation_type == ObligationType.DEBT:
+
+        if selected_account.balance < data_repay_amount:
+
+            balance_text = f"{selected_account.balance:,.2f}".replace(",", " ")
+
+            amount_text = f"{data_repay_amount:,.2f}".replace(",", " ")
+
+            answer_text = (
+                "Недостаточно средств на выбранном счёте.\n\n"
+                f"Доступно: {balance_text} {currency}\n"
+                f"Необходимо: {amount_text} {currency}\n\n"
+                "Выберите другой счёт или вернитесь назад.\n"
+            )
+
+            await message.answer(answer_text)
+
+            return
+
+    await state.update_data(account_id = selected_account.object_number)
+
+    await state.set_state(RepayObligationState.repayment_date)
+
+    await message.answer(
+        "Введите дату погашения обязательства в формате ДД.ММ.ГГГГ\n",
+        reply_markup= fsm_navigation_keyboard
+    )
+
+@router.message(RepayObligationState.repayment_date)
+async def repayment_date_repay_obligation(message : Message, state : FSMContext) -> None:
+
+    user = await get_active_user(message, obligations_keyboard)
+
+    if user is None:
+
+        return
+
+    if message.text is None:
+
+        await message.answer("Введите дату погашения обязательства в формате ДД.ММ.ГГГГ\n")
+
+        return
+
+    message_by_user = message.text.strip()
+
+    if not message_by_user:
+
+        await message.answer("Дата погашения обязательства не может быть пустой\n")
+
+        return
+
+    try:
+
+        repayment_date = datetime.strptime(message_by_user, "%d.%m.%Y").date()
+
+    except ValueError:
+
+        await message.answer("Введите дату в корректном формате ДД.ММ.ГГГГ\n")
+
+        return
+
+    if repayment_date > date.today():
+
+        await message.answer("Дата погашения обязательства не может быть в будущем\n")
+
+        return
+
+    data = await state.get_data()
+
+    obligation_id = int(data["obligation_id"])
+    obligation_type = data["obligation_type"]
+    account_id = int(data["account_id"])
+    repay_amount = Decimal(data["repay_amount"])
+
+    obligation = obligation_repository.get_obligation_by_id(obligation_id, user.user_id)
+
+    if obligation is None:
+
+        await message.answer("Обязательство не найдено\n")
+
+        return
+
+    if not obligation.is_active:
+
+        await message.answer("Обязательство деактивированно\n")
+
+        return
+
+    if obligation.remaining_amount <= 0:
+
+        await message.answer("Обязательство уже полностью погашено\n")
+
+        return
+
+    if obligation.obligation_type.value != obligation_type:
+
+        await message.answer("Тип обязательства не соответствует выбранному\n")
+
+        return
+
+    if repayment_date < obligation.start_date:
+
+        await message.answer("Дата погашения обязательства не может быть раньше даты начала обязательства\n")
+
+        return
+
+    currency = obligation.currency.value
+
+    account = account_repository.get_account_by_id(account_id, user.user_id)
+
+    if account is None:
+
+        await message.answer("Запрашиваемый счёт не найден\n")
+
+        return
+
+    if not account.is_active:
+
+        await message.answer("Запрашиваемый счёт деактивирован\n")
+
+        return
+
+    if currency != account.currency:
+
+        await message.answer("Валюта счёта не соответствует валюте обязательства\n")
+
+        return
+
+    if obligation.remaining_amount < repay_amount:
+
+        await message.answer("Сумма погашения превышает оставшуюся сумму обязательства\n")
+
+        return
+
+    current_balance = account.balance
+
+    if obligation.obligation_type == ObligationType.DEBT:
+
+        if current_balance < repay_amount:
+
+            await message.answer("Недостаточно средств на выбранном счёте\n")
+
+            return
+
+        expected_balance = current_balance - repay_amount
+
+        obligation_type_text = "🔴 ДОЛГ"
+
+    elif obligation.obligation_type == ObligationType.LOAN:
+
+        expected_balance = current_balance + repay_amount
+
+        obligation_type_text = "🟢 ЗАЙМ"
+
+    else:
+
+        await message.answer("Неизвестный тип обязательства\n")
+
+        return
+
+    initial_amount = obligation.amount
+
+    current_remaining_amount = obligation.remaining_amount
+
+    expected_remaining_amount = current_remaining_amount - repay_amount
+
+    total_repaid_amount = initial_amount - expected_remaining_amount
+
+    repayment_percent = (total_repaid_amount / initial_amount) * 100
+
+    amount_text = f"{initial_amount:,.2f}".replace(",", " ")
+    current_remaining_amount_text = f"{current_remaining_amount:,.2f}".replace(",", " ")
+    repay_amount_text = f"{repay_amount:,.2f}".replace(",", " ")
+    expected_remaining_amount_text = f"{expected_remaining_amount:,.2f}".replace(",", " ")
+    total_repaid_amount_text = f"{total_repaid_amount:,.2f}".replace(",", " ")
+    current_balance_text = f"{current_balance:,.2f}".replace(",", " ")
+    expected_balance_text = f"{expected_balance:,.2f}".replace(",", " ")
+    repayment_date_text = repayment_date.strftime("%d.%m.%Y")
+    account_name = (
+        f"{account.source} - {account.product_name}"
+        if account.product_name is not None
+        else account.source
+    )
+
+    if expected_remaining_amount == 0:
+
+        repayment_type = "Полное погашение" 
+
+    else:
+
+        repayment_type = "Частичное погашение" 
+
+    answer_text = (
+        "Погашение обязательства\n\n"
+        f"{obligation_type_text}\n"
+        f"Контрагент: {obligation.counterparty}\n"
+        f"Счёт: {account_name}\n"
+        f"Дата погашения: {repayment_date_text}\n"
+        f"Тип операции: {repayment_type}\n\n"
+        f"Изменение обязательства:\n\n"
+        f"Первоначальная сумма: {amount_text} {obligation.currency.value}\n"
+        f"Осталось погасить: {current_remaining_amount_text} {obligation.currency.value}\n"
+        f"Вносимая сумма: {repay_amount_text} {obligation.currency.value}\n"
+        f"Ожидаемый остаток: {expected_remaining_amount_text} {obligation.currency.value}\n"
+        f"Всего погашено: {total_repaid_amount_text} {obligation.currency.value}\n"
+        f"Общий прогресс погашения: {repayment_percent:.1f}%\n\n"
+        "Изменение баланса: \n\n"
+        f"Текущий баланс счёта: {current_balance_text} {account.currency}\n"
+        f"Ожидаемый баланс счёта: {expected_balance_text} {account.currency}\n\n"
+        "Проверьте введенные данные перед подтверждением операции"
+    )
+
+    await state.update_data(repayment_date = repayment_date.isoformat())
+
+    await state.set_state(RepayObligationState.confirmation)
+
+    await message.answer(
+        answer_text,
+        reply_markup= obligation_confirm_keyboard
+    )
