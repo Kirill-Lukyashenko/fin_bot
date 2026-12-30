@@ -221,6 +221,9 @@ class ObligationService:
             if repayment_date < obligation.start_date:
                 raise ValueError("Дата погашения не может быть раньше даты возникновения обязательства")
 
+            if repayment_date > date.today():
+                raise ValueError("Дата погашения не может быть в будущем")
+
             if obligation.obligation_type == ObligationType.DEBT:
 
                 transaction = Transaction(action_date= repayment_date,
